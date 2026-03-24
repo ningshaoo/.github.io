@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>关键词词频分析器（含中文分词）</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 900px;
+      margin: 30px auto;
+      padding: 20px;
+      background-color: #f9f9f9;
+    }
+    h1 {
+      text-align: center;
+      color: #333;
+    }
+    textarea {
+      width: 100%;
+      height: 200px;
+      padding: 10px;
+      margin: 10px 0;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      font-size: 16px;
+      resize: vertical;
+    }
+    .buttons {
+      margin: 10px 0;
+    }
+    button {
+      background-color: #4CAF50;
+      color: white;
+      padding: 10px 16px;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 16px;
+      margin-right: 10px;
+    }
+    button:hover {
+      background-color: #45a049;
+    }
+    button:disabled {
+      background-color: #cccccc;
+      cursor: not-allowed;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 20px;
+    }
+    th, td {
+      border: 1px solid #ddd;
+      padding: 10px;
+      text-align: left;
+    }
+    th {
+      background-color: #f2f2f2;
+    }
+    .result {
+      margin-top: 20px;
+    }
+    #status {
+      color: #e74c3c;
+      font-style: italic;
+    }
+  </style>
+</head>
+<body>
+
+<h1>关键词词频分析器（支持中文分词）</h1>
+<p>请输入一段中英文混合文本，点击“分析”提取关键词及其词频。</p>
+
+<textarea id="inputText" placeholder="例如：今天天气很好，我去了深圳的公园。人工智能和机器学习是未来趋势。The weather is great today. AI and machine learning are the future."></textarea><br />
+
+<div class="buttons">
+  <button onclick="analyzeText()" id="analyzeBtn">分析关键词</button>
+  <button onclick="exportToCSV()" id="exportBtn" disabled>导出 CSV</button>
+</div>
+<p id="status"></p>
+
+<div class="result">
+  <h3>关键词词频结果：</h3>
+  <table id="resultTable">
+    <thead>
+      <tr><th>关键词</th><th>词频</th></tr>
+    </thead>
+    <tbody id="tableBody">
+      <!-- 结果将动态插入此处 -->
+    </tbody>
+  </table>
+</div>
+
+<!-- 引入 jieba-js 浏览器版本（由 UNPKG 提供） -->
+<script src="https://unpkg.com/jieba-js@0.0.3/dist/jieba.js"></script>
+
+<script>
+// 英文停用词（可扩展）
+const stopWords = new Set([
+  'the', 'a', 'an', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by', 'is', 'are', 'was', 'were', 'be', 'been', 'being',
+  'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would', 'could', 'should', 'may', 'might', 'must', 'can', 'this', 'that', 'these', 'those',
+  'i', 'you', 'he', 'she', 'it', 'we', 'they', 'me', 'him', 'her', 'us', 'them', 'my', 'your', 'his', 'its', 'our', 'their', 'am', 'as', 'so', 'if'
+]);
+
+// 简单英文词干化（基础规则）
+function simpleStem(word) {
+  word = word.toLowerCase();
+  if (word.endsWith('ies') && word.length > 4) return word.slice(0, -3) + 'y';
+  if (word.endsWith('es') && word.length > 3) return word.slice(0, -2);
+  if (word.endsWith('s') && word.length > 3 && !word.endsWith('ss')) return word.slice(0, -1);
+  if (word.endsWith('ing') && word.length > 5) return word.slice(0, -3);
+  if (word.endsWith('ed') && word.length > 4) return word.slice(0, -2);
+  return word;
+}
+
+// 全局变量存储分析结果
+let globalResults = [];
+
+// 主分析函数
+async function analyzeText() {
+  const input = document.getElementById('inputText').value.trim();
+  const statusEl = document.getElementById('status');
+  const analyzeBtn = document.getElementById('analyzeBtn');
+  const exportBtn = document.getElementById('exportBtn');
+
+  if (!input) {
+    alert('请输入文本！');
+    return;
+  }
+
+  // 显示加载状态
+  analyzeBtn.disabled = true;
+  statusEl.textContent = '正在分析...（首次加载 jieba 可能稍慢）';
+
+  try {
+    // 使用 jieba 进行中文分词
+    const words = await jieba.cut(input, false); // 精确模式
+
+    const freqMap = new Map();
+
+    for (let word of words) {
+      word = word.trim();
+      if (!word) continue;
+
+      // 过滤纯标点或数字
+      if (/^[\d\s\W]+$/.test(word)) continue;
+
+      let processedWord = word;
+
+      // 如果是英文单词（全字母）
+      if (/^[a-zA-Z]+$/.test(word)) {
+        processedWord = simpleStem(word);
+        // 过滤停用词和短词
+        if (stopWords.has(processedWord) || processedWord.length < 2) {
+          continue;
+        }
+      }
+      // 中文词直接保留（jieba 已分好词）
+
+      freqMap.set(processedWord, (freqMap.get(processedWord) || 0) + 1);
+    }
+
+    // 按词频降序排序
+    globalResults = Array.from(freqMap.entries()).sort((a, b) => b[1] - a[1]);
+
+    // 渲染表格
+    const tbody = document.getElementById('tableBody');
+    tbody.innerHTML = '';
+    globalResults.forEach(([word, freq]) => {
+      const row = tbody.insertRow();
+      row.insertCell(0).textContent = word;
+      row.insertCell(1).textContent = freq;
+    });
+
+    // 启用导出按钮
+    exportBtn.disabled = false;
+    statusEl.textContent = `分析完成！共 ${globalResults.length} 个关键词。`;
+
+  } catch (error) {
+    console.error('分析出错:', error);
+    statusEl.textContent = '分析失败，请重试。';
+  } finally {
+    analyzeBtn.disabled = false;
+  }
+}
+
+// 导出为 CSV
+function exportToCSV() {
+  if (globalResults.length === 0) {
+    alert('请先分析文本！');
+    return;
+  }
+
+  // 构建 CSV 内容
+  let csvContent = "关键词,词频\n";
+  csvContent += globalResults.map(row => `"${row[0].replace(/"/g, '""')}",${row[1]}`).join("\n");
+
+  // 创建 Blob 并下载
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'keywords.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+</script>
+
+</body>
+</html>
